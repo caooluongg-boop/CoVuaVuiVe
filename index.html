@@ -156,19 +156,16 @@ for(const w of BAD_COL)if(col.includes(w))return E;
 return ''}
 function cleanName(n){n=typeof n=='string'?n.replace(/\s+/g,' ').trim().slice(0,16):'';return n&&!nameErr(n)?n:'Đối thủ'}
 function okAv(a){return typeof a=='string'&&a.startsWith('data:image/jpeg;base64,')&&a.length<80000}
-let NSFW=null,NSFWP=null;
-function loadScript(u){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
-function nsfwModel(){if(!NSFWP)NSFWP=Promise.race([(async()=>{try{
-await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
-for(const u of['https://cdn.jsdelivr.net/npm/nsfwjs@4.2.0/dist/browser/nsfwjs.min.js','https://cdn.jsdelivr.net/npm/nsfwjs@4.2.0/dist/nsfwjs.min.js']){try{await loadScript(u);if(window.nsfwjs)break}catch(e){}}
-NSFW=await window.nsfwjs.load()}catch(e){NSFW=null}return NSFW})(),new Promise(r=>setTimeout(()=>r(null),20000))]).then(m=>{if(!m)NSFWP=null;return m});return NSFWP}
-function skinRatio(im){const c=document.createElement('canvas');c.width=c.height=48;const x=c.getContext('2d');x.drawImage(im,0,0,48,48);const d=x.getImageData(0,0,48,48).data;let n=0;
-for(let i=0;i<d.length;i+=4){const r=d[i],g=d[i+1],b=d[i+2],Y=.299*r+.587*g+.114*b,cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;if(cr>133&&cr<173&&cb>77&&cb<127&&Y>40)n++}return n/2304}
-async function safeImg(src){const im=new Image();im.src=src;try{await im.decode()}catch(e){return false}
-const m=await nsfwModel();if(!m)return null;
-try{const r=await m.classify(im,5),p={};r.forEach(x=>p[x.className]=x.probability);
-const bad=(p.Porn||0)+(p.Hentai||0),sx=p.Sexy||0,ok=(p.Neutral||0)+(p.Drawing||0);
-return bad<.1&&sx<.3&&ok>=.7&&!(skinRatio(im)>.5&&bad+sx>.12)}catch(e){return null}}
+function skinScan(im){const N=64,T=N*N,c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d');x.drawImage(im,0,0,N,N);
+const d=x.getImageData(0,0,N,N).data,m=new Uint8Array(T);let n=0,cn=0;
+for(let i=0;i<T;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2],cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;
+if(r>95&&g>40&&b>20&&r>g&&r>b&&r-g>12&&Math.max(r,g,b)-Math.min(r,g,b)>15&&cr>135&&cr<175&&cb>85&&cb<128){m[i]=1;n++;const y=i/N|0,xx=i%N;if(y>N*.2&&y<N*.8&&xx>N*.2&&xx<N*.8)cn++}}
+const seen=new Uint8Array(T);let big=0;
+for(let s=0;s<T;s++){if(!m[s]||seen[s])continue;let sz=0;const st=[s];seen[s]=1;
+while(st.length){const p=st.pop();sz++;const y=p/N|0,xx=p%N;for(const q of[y>0?p-N:-1,y<N-1?p+N:-1,xx>0?p-1:-1,xx<N-1?p+1:-1])if(q>=0&&m[q]&&!seen[q]){seen[q]=1;st.push(q)}}
+if(sz>big)big=sz}
+return n/T<.4&&big/T<.3&&cn/(T*.36)<.5}
+async function safeImg(src){const im=new Image();im.src=src;try{await im.decode()}catch(e){return false}return skinScan(im)}
 function toAvatar(f){return new Promise((ok,no)=>{if(!/^image\//.test(f.type)||f.size>15e6)return no();const u=URL.createObjectURL(f),im=new Image();
 im.onload=()=>{const s=Math.min(im.width,im.height),c=document.createElement('canvas');c.width=c.height=224;c.getContext('2d').drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,224,224);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.8))};im.onerror=()=>no();im.src=u})}
 let ME={name:'Người chơi',av:null};
@@ -186,7 +183,7 @@ const er=document.createElement('p');er.id='pe';
 const ok=document.createElement('button');ok.className='btn';ok.textContent='Lưu';
 const no=document.createElement('button');no.className='btn alt';no.textContent='Hủy';no.onclick=unmod;
 inp.onchange=async()=>{const f=inp.files[0];if(!f)return;er.style.color='#101510';er.textContent='Đang kiểm tra ảnh...';busy=true;
-try{const d=await toAvatar(f);er.style.color='#b3261e';const r=await safeImg(d);if(r===true){tmp=d;im.src=d;im.classList.add('pv');er.textContent=''}else if(r===null)er.textContent='Chưa tải được bộ lọc ảnh. Kiểm tra mạng rồi thử lại.';else er.textContent='Ảnh không phù hợp. Hãy chọn ảnh khác.'}catch(e){er.style.color='#b3261e';er.textContent='Không đọc được ảnh này'}
+try{const d=await toAvatar(f);er.style.color='#b3261e';const r=await safeImg(d);if(r===true){tmp=d;im.src=d;im.classList.add('pv');er.textContent=''}else er.textContent='Ảnh không phù hợp hoặc có quá nhiều vùng da. Hãy chọn ảnh khác có nền, không chụp quá cận.'}catch(e){er.style.color='#b3261e';er.textContent='Không đọc được ảnh này'}
 busy=false;inp.value=''};
 ok.onclick=()=>{if(busy)return;const n=nm.value.replace(/\s+/g,' ').trim(),e=nameErr(n);if(e){er.style.color='#b3261e';er.textContent=e;return}ME.name=n;ME.av=tmp;saveMe();refreshMe();unmod()};
 b.append(im,inp,pick,nm,er,ok,no);$('md').classList.add('on')}
